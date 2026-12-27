@@ -19,7 +19,7 @@ const maxDisk = 32 << 20
 
 var corrupt = errors.New("invalid Trilark snapshot; rebuild recommended")
 
-func cacheDir(root string, opt Options) (string, error) {
+func cacheDir(root string, rootInfo fs.FileInfo, opt Options) (string, error) {
 	base := opt.CacheDir
 	if base == "" {
 		d, err := os.UserCacheDir()
@@ -47,10 +47,6 @@ func cacheDir(root string, opt Options) (string, error) {
 		return "", errors.New("cache resolves inside the root")
 	}
 	// Lexical comparisons alone miss aliases on case-insensitive volumes.
-	rootInfo, err := os.Stat(root)
-	if err != nil {
-		return "", err
-	}
 	for p := abs; ; p = filepath.Dir(p) {
 		i, err := os.Stat(p)
 		if err != nil {
@@ -63,12 +59,11 @@ func cacheDir(root string, opt Options) (string, error) {
 			break
 		}
 	}
-	identity := root + "\x00" + strings.Join(opt.Exclude, "\x00")
-	// A double NUL cannot occur between valid, nonempty exclusion globs.
-	if opt.PolicyKey != "" {
-		identity += "\x00\x00" + opt.PolicyKey
-	}
-	key := sha256.Sum256([]byte(identity))
+	// Use the opened directory, not a second lookup of a replaceable path.
+	// Directory timestamps change with ordinary edits and must not split caches.
+	st := identity(rootInfo)
+	key := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%t\x00%s\x00%s\x00%s",
+		st.Dev, st.Ino, opt.Allow != nil, root, opt.PolicyKey, strings.Join(opt.Exclude, "\x00"))))
 	dir := filepath.Join(abs, fmt.Sprintf("%x", key))
 	if err = os.Mkdir(dir, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err

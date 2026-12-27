@@ -2,6 +2,7 @@ package trilark
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 )
 
@@ -83,12 +84,26 @@ func BenchmarkIdleRefresh(b *testing.B) {
 }
 
 func BenchmarkFilterCandidates(b *testing.B) {
-	x, _ := fixture(b)
-	build(b, x)
+	x, root := fixture(b)
+	gen := build(b, x).Generation
 	var names []string
 	for _, r := range x.snap.files {
 		names = append(names, r.Name)
 	}
+	// Compare a shared handle with loading the same warm snapshot per request.
+	b.Run("reopen_selective", func(b *testing.B) {
+		opt := Options{CacheDir: filepath.Dir(x.dir), ExpectedRoot: x.rootInfo}
+		b.ReportAllocs()
+		for b.Loop() {
+			y, err := Open(root, opt)
+			must(b, err)
+			r := filtered(b, y, names, Query{Pattern: "VeryUniqueHandler"})
+			must(b, y.Close())
+			if r.Generation != gen || len(r.Paths) != 1 {
+				b.Fatal("did not reuse snapshot")
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name string
 		qs   []Query

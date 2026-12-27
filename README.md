@@ -23,7 +23,8 @@ if some matches were printed. Use `-json` for the generation, coverage and costs
 
 Embedding with your own reader? `Index.FilterCandidates` narrows a live list
 of authorized paths for multiple patterns without reading file bodies. See
-[candidate coverage](docs/usage.md#candidate-coverage) before pruning files.
+[candidate coverage](docs/usage.md#candidate-coverage) before pruning files
+and [multiple roots](docs/usage.md#multiple-roots) for sharing an index.
 
 | Guide | Contents |
 | --- | --- |

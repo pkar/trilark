@@ -131,6 +131,47 @@ func narrow(ctx context.Context, idx *trilark.Index, paths []string) ([]string, 
   through your own reader before reporting matches. Apply match limits after
   verification. A later write can race a completed metadata check.
 
+### Multiple roots
+
+Use one `*Index` per authorized canonical directory, filesystem identity and
+compatible policy. The caller owns the handle and watcher. `Open` does not
+pool handles. To check that a directory hasn't been replaced since it was
+approved, pass its `os.Stat` or open directory's `Stat` result as
+`Options.ExpectedRoot`. `Open` compares it with the directory it actually
+opened using `os.SameFile` before accessing the cache. A mismatch returns
+`ErrRootChanged`. This checks identity, not permission or containment. Resolve
+and authorize the exact path separately. Don't rely on inode numbers as
+permanent identities after deletion or remounting.
+
+For a tree with independent roots at `ui/widget` and `lib/widget`, open each
+with its own policy. To cover loose files in the enclosing tree without
+walking either child twice, open the enclosing tree with a directory filter:
+
+```go
+children := map[string]bool{"ui/widget": true, "lib/widget": true}
+outer, err := trilark.Open(root, trilark.Options{
+    CacheDir: cache, ExpectedRoot: approvedInfo, PolicyKey: policyID,
+    Allow: func(name string, dir bool) bool {
+        return !(dir && children[name]) && permitted(name, dir)
+    },
+})
+```
+
+Keep the boundary set immutable and include it in `policyID` along with the
+access rules. Reopen with a new policy when boundaries change. `Allow` sees
+literal paths, so directory names containing glob characters are safe. For
+fixed patterns, `Exclude: []string{"/ui/widget/", "/lib/widget/"}` also prunes
+both directories. Git metadata is skipped, not used for discovery. A child
+walk starts its own ignore rules; enforce any inherited restrictions yourself.
+
+Partition the live authorized selection by root before `FilterCandidates`.
+Pass `README.md` to each child separately and restore its relative prefix when
+combining results. A parent filter does not remove paths under a pruned child
+from the input. For a narrower request supply only its allowed paths. Neither
+handle reuse nor a path prefix grants access to a parent or sibling. Coverage,
+limits and invalidations apply per handle. Fall back to current authorized
+reads for any uncertain root and enforce combined result limits in the caller.
+
 ### Index lifetime
 
 `Open` loads an existing generation or uses scan mode (generation 0). It does

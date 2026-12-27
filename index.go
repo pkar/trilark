@@ -37,6 +37,10 @@ type Options struct {
 	// PolicyKey identifies the Allow policy for cache isolation. Required with
 	// Allow; change it when permissions or the policy definition change.
 	PolicyKey string
+	// ExpectedRoot optionally pins Open to an already authorized directory.
+	// Pass its os.Stat or File.Stat result. If the opened directory is not
+	// the same file, Open returns ErrRootChanged before accessing the cache.
+	ExpectedRoot fs.FileInfo
 }
 
 // Status describes the last published snapshot, not necessarily the live tree.
@@ -164,15 +168,20 @@ func Open(root string, opt Options) (*Index, error) {
 		}
 		rules = append(rules, r)
 	}
-	dir, err := cacheDir(abs, opt)
-	if err != nil {
-		return nil, err
-	}
 	tree, err := os.OpenRoot(abs)
 	if err != nil {
 		return nil, err
 	}
 	rootInfo, err := tree.Stat(".")
+	if err != nil {
+		tree.Close()
+		return nil, err
+	}
+	if opt.ExpectedRoot != nil && !os.SameFile(rootInfo, opt.ExpectedRoot) {
+		tree.Close()
+		return nil, ErrRootChanged
+	}
+	dir, err := cacheDir(abs, rootInfo, opt)
 	if err != nil {
 		tree.Close()
 		return nil, err

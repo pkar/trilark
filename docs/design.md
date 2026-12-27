@@ -63,15 +63,20 @@ races produce incomplete coverage. A change after its path was inspected may
 not appear until the next call. Use local filesystems with reliable change
 metadata. If two distinct writes can have identical metadata (coarse or stale
 clocks), use `Scan`, explicit invalidation or `Rebuild`. Walks and batch
-filters check the canonical root's identity at entry and exit. If that path disappears or changes identity, they return
+filters check the canonical root's identity at entry and exit. If that path
+disappears or changes identity, they return
 `ErrRootChanged`. Reauthorize and reopen; a symlink used to select the original
 root was resolved at open and is not monitored. Purge before reopening to
-discard an old policy's cache. A process that already opened an index doesn't reload another writer's
+discard an old policy's cache. An open handle doesn't reload another writer's
 snapshot automatically; it still reconciles on each search.
 
 The cache defaults to `trilark` under `os.UserCacheDir()`. Keep its base
-trusted and outside the indexed root. A SHA-256 of the canonical root,
-exclusion list and optional policy key selects an owner-only directory (0700).
+trusted and outside all indexed roots. A SHA-256 of the canonical path,
+opened directory's device and inode, ordered exclusion list, presence of an
+`Allow` callback and policy key selects an owner-only directory (0700).
+A move, replacement with a different inode or change from the older path-only
+key starts a cold cache. `Purge` targets only the handle's own cache, not
+abandoned directories. Account for those when expiring inactive caches.
 `tree.idx` (0600) contains paths, metadata, classifications and bucket IDs, not source
 bodies or queries. These signatures can still reveal information. Treat the
 cache as sensitive. No encryption or secure erasure is provided.
@@ -118,6 +123,8 @@ directory; `PREFIX` and `DESTDIR` are also supported.
 regenerate signatures without reuse, not with a flushed OS cache. Warm searches
 reuse an open handle and a high limit so broad searches finish. Refresh changes
 one file outside the timed interval. `BenchmarkFilterCandidates` excludes
-enumeration and verification. Metrics include allocations, candidate and read
+enumeration and verification. Compare `selective` (shared handle) with
+`reopen_selective` (load the warm snapshot, filter, close) on the same list.
+Metrics include allocations, candidate and read
 counts, and snapshot size. These synthetic measurements don't predict
 performance on a particular repository or filesystem.
