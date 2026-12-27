@@ -5,12 +5,13 @@
 The [release assets](https://github.com/pkar/trilark/releases) include
 `install.sh`, `checksums.txt`, `LICENSE`, `NOTICE` and three binaries:
 `trilark-darwin-arm64`, `trilark-linux-arm64` and `trilark-linux-amd64`.
-The binaries don't require Go. The installer uses `gh`, a POSIX shell, `awk`
-and either `sha256sum` or `shasum`. For a private repository, run
-`gh auth login` with an account that can read the release.
+The binaries don't require Go. The installer uses a POSIX shell, `awk` and
+`sha256sum` or `shasum`. For a download without a GitHub account, follow the
+[README](../README.md) and use `--from`.
 
-With no argument, `sh install.sh` resolves the latest release once. To pin
-both the installer and the binary to a specific tag, run in an empty directory:
+If you're signed in to GitHub CLI, `sh install.sh` resolves the latest release
+once and downloads the matching binary and manifest. To pin both the installer
+and the binary to a specific tag, run in an empty directory:
 
 ```sh
 tag=v0.1.0

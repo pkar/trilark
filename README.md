@@ -4,15 +4,18 @@ Trilark is a pure-Go library and CLI for line-oriented code search in a live
 working tree. It uses a private trigram index to skip unlikely files and checks
 matches against current bytes. It needs no server, external commands or cgo.
 
-Install the latest [release](https://github.com/pkar/trilark/releases/latest)
-on Apple silicon or Linux (amd64 or arm64). Sign in to GitHub CLI with read
-access to the repository, then download and inspect the installer:
+From the [latest release](https://github.com/pkar/trilark/releases/latest),
+download `install.sh`, `checksums.txt` and the binary for your platform
+(`trilark-darwin-arm64`, `trilark-linux-amd64` or `trilark-linux-arm64`).
+Keep all three in one directory. From there, inspect the script and run it:
 
 ```sh
-gh release download -R github.com/pkar/trilark -p install.sh
 cat install.sh
-sh install.sh
+sh install.sh --from .
 ```
+
+No GitHub login or Go installation is needed. If you already use GitHub CLI,
+[the installer can download the binary for you](docs/install.md#install-a-binary).
 
 Or run `make check && make install` from a checkout with Go 1.27.5 or later.
 Both install to `~/.local/bin` by default. Add it to `PATH`, then try:
