@@ -1,0 +1,10 @@
+AGENTS.md
+CLAUDE.md
+.zoe/
+.slots/
+.trilark/
+*.idx
+*.test
+/trilark
+/build/
+.DS_Store
