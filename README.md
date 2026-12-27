@@ -30,3 +30,11 @@ and [multiple roots](docs/usage.md#multiple-roots) for sharing an index.
 | --- | --- |
 | [Using Trilark](docs/usage.md) | Commands, flags, Go API, coverage and limits |
 | [Index design](docs/design.md) | File policy, freshness, storage, tradeoffs and benchmarks |
+
+## Security
+
+Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE), Copyright (c) 2026 pkar. See [NOTICE](NOTICE).

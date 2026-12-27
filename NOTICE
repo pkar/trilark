@@ -1,0 +1,7 @@
+Trilark
+Copyright (c) 2026 pkar
+
+Licensed under the MIT License (LICENSE).
+
+Trilark uses only the Go standard library. It has no third-party module
+dependencies.
