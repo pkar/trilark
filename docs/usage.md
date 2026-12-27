@@ -2,6 +2,7 @@
 
 ## CLI
 
+`trilark --version` prints the build version without opening a working tree.
 Commands default to the current directory. Put flags before arguments and use
 `--` before a pattern starting with `-`. `trilark COMMAND -h` lists flags.
 

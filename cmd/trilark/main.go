@@ -17,7 +17,10 @@ import (
 	"github.com/pkar/trilark"
 )
 
-const usage = `usage: trilark {index|rebuild|status|watch|purge} [flags] [directory]
+var version = "dev"
+
+const usage = `usage: trilark --version
+       trilark {index|rebuild|status|watch|purge} [flags] [directory]
        trilark search [flags] pattern
 Use trilark COMMAND -h for flags.`
 
@@ -35,6 +38,10 @@ func run(ctx context.Context, args []string, out, diag io.Writer) int {
 		return 2
 	}
 	cmd := args[0]
+	if cmd == "--version" && len(args) == 1 {
+		fmt.Fprintln(out, "trilark", version)
+		return 0
+	}
 	if cmd == "help" || cmd == "-h" || cmd == "--help" {
 		fmt.Fprintln(out, usage)
 		return 0

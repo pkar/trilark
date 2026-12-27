@@ -11,6 +11,13 @@ import (
 	"github.com/pkar/trilark"
 )
 
+func TestVersion(t *testing.T) {
+	var out, diag bytes.Buffer
+	if code := run(t.Context(), []string{"--version"}, &out, &diag); code != 0 || out.String() != "trilark "+version+"\n" || diag.Len() != 0 {
+		t.Fatal(code, out.String(), diag.String())
+	}
+}
+
 func TestCLI(t *testing.T) {
 	root, cache := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "example.go"), []byte("func One\nfunc Two\n"), 0600); err != nil {

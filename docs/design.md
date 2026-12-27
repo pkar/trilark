@@ -114,10 +114,10 @@ watching when inactive. The library does not age out caches or pool handles.
 
 ## Local checks
 
-`make check` checks formatting, runs vet and tests both packages. `make race`
-runs race tests on a supported host. `make arm64` cross-builds the static
-Linux/arm64 CLI. `make install BINDIR=...` overrides the default installation
-directory; `PREFIX` and `DESTDIR` are also supported.
+`make check` checks formatting, runs vet and tests both Go packages and the
+installer offline. `make race` runs race tests on a supported host.
+`make arm64` cross-builds the static Linux/arm64 CLI. For `make dist` and
+`make install`, see [installation and releases](install.md).
 
 `make bench` generates 1,500 small files in 30 directories. Full builds
 regenerate signatures without reuse, not with a flushed OS cache. Warm searches
