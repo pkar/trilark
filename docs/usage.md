@@ -80,27 +80,106 @@ func find(ctx context.Context, root string) ([]trilark.Match, error) {
 }
 ```
 
-`Open` loads an existing generation or uses scan mode (generation 0). Check
-`Status().Warning` or `Result.Warning` for cache read failures. `Refresh` is
-optional for correctness on supported filesystems. `Rebuild` forces a fresh
-pass. After writing a file, call `idx.Invalidate("src/foo.go")` before the next
-query. Use `idx.Invalidate(".")` for a lost batch of events. This notification
-is local to the handle. A successful refresh retires only the invalidations it
-observed at the start of the build.
+### Candidate coverage
 
-`Watch(ctx, interval, notify)` blocks. Run it in a goroutine and handle the
-returned error. With no callback it stops on a refresh error. With a callback
-it reports each pass outside locks and retries. Cancel the context and wait
-for your goroutine on shutdown. `Close` is idempotent; it waits for active
-searches/builds, not application callbacks. Cancellation is cooperative between
-entries, reads, lines and serialization steps, not inside a syscall or regexp.
+Use `Candidates(ctx, q)` when the library's file policy is the intended search
+universe. It walks live names, applies filters and returns `Result.Paths`.
+It reads ignore files, not candidate bodies. The default limit is 100 paths,
+not 100 matches. Check the error and `Complete` before relying on absence.
+Even a complete result can omit cached binaries, ignored files, links and
+protected names. Never intersect it with a wider caller selection.
 
-`Candidates(ctx, query)` returns `Result.Paths`. Check the error and
-`Complete` before relying on the set. No candidate body needs to be read, but
-`.gitignore` files are read as policy. Reapply your own access checks, open
-paths relative to a confined root and verify current bytes, including binary
-checks. Paths are not authorization or pinned file descriptors. Use `Options.Exclude`
-for files that must never enter the index, not just a query filter.
+If your application already enumerates files, pass its current authorized
+selection to `FilterCandidates` instead. This example keeps the original list
+for unsupported requests, unavailable postings and incomplete results:
+
+```go
+func narrow(ctx context.Context, idx *trilark.Index, paths []string) ([]string, error) {
+    r, err := idx.FilterCandidates(ctx, paths,
+        trilark.Query{Pattern: "HandleRequest"},
+        trilark.Query{Pattern: `Serve\w+`, Regexp: true, IgnoreCase: true},
+    )
+    if ctx.Err() != nil {
+        return nil, ctx.Err()
+    }
+    if errors.Is(err, trilark.ErrRootChanged) {
+        return nil, err // reauthorize before any more reads
+    }
+    if err != nil || !r.Complete || !r.Stats.UsedPostings {
+        return paths, nil
+    }
+    return r.Paths, nil
+}
+```
+
+- This filter returns the ordered union of possible matches for any query,
+  preserving duplicates. It checks current metadata only for prospective
+  negatives. It reads no file bodies or ignore rules. It cannot discover files
+  missing from the input. Enumerate on each request, including untracked files.
+- `Complete` covers only the supplied list. The filter removes only indexed text
+  with unchanged metadata that cannot match any query. Unknown, unindexed,
+  explicitly dirty, binary, vanished and uncertain paths pass through. A short
+  or broad branch can make the whole list necessary. `Stats.Dirty` counts
+  observed uncertainty, not all changes. No proof of existence is implied.
+- Supply 1 to 64 queries with only `Pattern`, `Regexp`, `IgnoreCase` or `Scan`
+  set. Pass at most 100,000 valid UTF-8 root-relative file paths, slash-separated,
+  at most 4,096 bytes each and 8 MiB total. No implicit result limit applies.
+  On error discard partial output. If your matcher transforms text, expands
+  patterns or uses different folding semantics, scan unless the supplied query
+  is a proven superset. Preserve any skip and read accounting separately.
+- Neither API grants read access. Check authorization and verify current bytes
+  through your own reader before reporting matches. Apply match limits after
+  verification. A later write can race a completed metadata check.
+
+### Index lifetime
+
+`Open` loads an existing generation or uses scan mode (generation 0). It does
+not start goroutines. Check `Status().Warning` for cache read failures. For a
+long-lived application, authorize the exact root before opening it. Use
+`Options.Exclude` for fixed exclusions and `Options.Allow` for stricter file
+and directory rules on walks. The callback must be fast, concurrency-safe and
+non-reentrant. It can deny access after metadata inspection but before a file
+body is read or a directory entered. Denying a required `.gitignore` blocks
+that subtree with incomplete coverage. Supply a nonempty `PolicyKey` for a
+callback, change it when the policy changes and never share a handle across
+permission boundaries. `FilterCandidates` does not apply these rules to the
+input: even a denied name can pass through if the caller supplies it.
+
+Run one blocking `Watch` per active root and policy. It refreshes immediately,
+then waits after each pass. Use a separate context from any individual query:
+
+```go
+watchCtx, stop := context.WithCancel(ctx)
+done := make(chan error, 1)
+go func() { done <- idx.Watch(watchCtx, 30*time.Second, notify) }()
+// Serve concurrent requests. At shutdown, stop accepting new requests.
+stop()
+watchErr := <-done // normally context.Canceled; handle other errors
+closeErr := idx.Close()
+```
+
+`notify` has type `func(trilark.Coverage, error)` and runs synchronously
+outside locks. A nil callback stops on the first failure. Otherwise transient
+failures are reported and retried. Handle early returns from `Watch` too.
+`ErrRootChanged` stops the watch even with a callback. Stop using this handle
+and reauthorize before reopening. To suspend polling, cancel and join the watch;
+restart with a fresh context. `Close` is idempotent, wakes a sleeping watcher
+with `fs.ErrClosed` and waits for active reads and builds, not callbacks.
+Stop writers before `Purge`, and purge before closing. For offline eviction,
+use a dedicated private cache base per root and policy and track last use in
+the caller. Snapshot modification time measures publication, not usage.
+
+`Refresh` and `Rebuild` serialize; waiting for another build is cancellable.
+Readers hold immutable snapshots and can run concurrently with either build.
+Cancellation is cooperative between entries, reads, lines and serialization
+steps, not inside a syscall, callback or regexp. `Rebuild` forces a fresh pass.
+
+After a completed write, delete or undo, call `idx.Invalidate("src/foo.go")`
+before the next request. Invalidate both names for a rename. Use `Invalidate(".")`
+for directory changes, unknown paths or a lost batch of events. File invalidation
+is exact, not recursive. Notifications are in-memory and local to the handle.
+An overlapping query may have captured an earlier view. Refresh retires only
+invalidations observed at its start and only after successful publication.
 
 ## Reading coverage
 

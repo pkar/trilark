@@ -63,7 +63,12 @@ func cacheDir(root string, opt Options) (string, error) {
 			break
 		}
 	}
-	key := sha256.Sum256([]byte(root + "\x00" + strings.Join(opt.Exclude, "\x00")))
+	identity := root + "\x00" + strings.Join(opt.Exclude, "\x00")
+	// A double NUL cannot occur between valid, nonempty exclusion globs.
+	if opt.PolicyKey != "" {
+		identity += "\x00\x00" + opt.PolicyKey
+	}
+	key := sha256.Sum256([]byte(identity))
 	dir := filepath.Join(abs, fmt.Sprintf("%x", key))
 	if err = os.Mkdir(dir, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err
@@ -217,8 +222,8 @@ func (x *Index) Purge() error {
 	if x.closed {
 		return fs.ErrClosed
 	}
-	x.build.Lock()
-	defer x.build.Unlock()
+	x.writer <- struct{}{}
+	defer func() { <-x.writer }()
 	err := locked(x.dir, func() error { return os.Remove(filepath.Join(x.dir, "tree.idx")) })
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

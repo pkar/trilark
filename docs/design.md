@@ -46,29 +46,33 @@ budget. The matcher always checks candidate lines, not the index's signatures.
 
 ## Freshness and persistence
 
-Every query enumerates live names and compares device, inode, size, mtime and
-ctime against the immutable snapshot. It never trusts the snapshot's name list
+`Search` and `Candidates` enumerate live names and compare device, inode,
+size, mtime and ctime against the immutable snapshot. Neither trusts its name list
 on a miss. Changed, explicitly dirty, new and unindexed paths bypass postings;
 deleted paths disappear. This handles tree changes on checkout and across
 restart without a file event stream. Watch is periodic full reconciliation,
 not a native event watcher. Overflow of the 4,096-path invalidation overlay
 forces full scanning until refresh. The tradeoff is metadata cost on every
-lookup, including misses.
+tree lookup, including misses. `FilterCandidates` instead uses the caller's
+live list and checks metadata for paths it could prune, once per batch rather
+than once per pattern. Neither mode depends on the watcher being up to date.
 
 No query freezes the filesystem. A file read checks identity before reading
 and checks the name again afterward. Detected directory changes and read
 races produce incomplete coverage. A change after its path was inspected may
 not appear until the next call. Use local filesystems with reliable change
 metadata. If two distinct writes can have identical metadata (coarse or stale
-clocks), use `Scan`, explicit invalidation or `Rebuild`. Reopen if the root
-directory itself is replaced. Purge and reopen to discard an old policy's
-cache. A process that already opened an index doesn't reload another writer's
+clocks), use `Scan`, explicit invalidation or `Rebuild`. Walks and batch
+filters check the canonical root's identity at entry and exit. If that path disappears or changes identity, they return
+`ErrRootChanged`. Reauthorize and reopen; a symlink used to select the original
+root was resolved at open and is not monitored. Purge before reopening to
+discard an old policy's cache. A process that already opened an index doesn't reload another writer's
 snapshot automatically; it still reconciles on each search.
 
 The cache defaults to `trilark` under `os.UserCacheDir()`. Keep its base
-trusted and outside the indexed root. A SHA-256 of the canonical root and
-exclusion list selects an owner-only directory (0700). `tree.idx` (0600)
-contains file paths, metadata, classifications and bucket IDs, not source
+trusted and outside the indexed root. A SHA-256 of the canonical root,
+exclusion list and optional policy key selects an owner-only directory (0700).
+`tree.idx` (0600) contains paths, metadata, classifications and bucket IDs, not source
 bodies or queries. These signatures can still reveal information. Treat the
 cache as sensitive. No encryption or secure erasure is provided.
 
@@ -87,6 +91,22 @@ pending replacement. Readers can retain older generations in memory. Builds
 are serialized per handle; a watch waits after each pass instead of queuing
 work. Limit the number of active trees and concurrent requests in the caller.
 
+## Watch cost
+
+A pass visits every eligible directory even on an idle tree.
+It lists and sorts each directory, reads applicable ignore files and compares
+metadata. Unchanged source bodies are not read and no snapshot is rewritten on
+an unchanged pass without invalidations. Changed passes recompute signatures
+only where needed but reconstruct the inverted lists and serialize the entire
+snapshot. No work queues up while a pass or its callback is running.
+
+Use `BenchmarkIdleRefresh` to estimate the cost per pass on the target machine.
+With delay D and elapsed pass time T, one idle watcher runs about once per
+D + T, not once per file event. Elapsed time is not CPU time. Longer delays
+reduce idle I/O without delaying live query reconciliation. Stagger multiple
+roots or schedule `Refresh` calls yourself with a concurrency limit. Cancel
+watching when inactive. The library does not age out caches or pool handles.
+
 ## Local checks
 
 `make check` checks formatting, runs vet and tests both packages. `make race`
@@ -97,6 +117,7 @@ directory; `PREFIX` and `DESTDIR` are also supported.
 `make bench` generates 1,500 small files in 30 directories. Full builds
 regenerate signatures without reuse, not with a flushed OS cache. Warm searches
 reuse an open handle and a high limit so broad searches finish. Refresh changes
-one file outside the timed interval. Metrics include allocations, candidate
-and read counts, and snapshot size. These synthetic measurements don't predict
+one file outside the timed interval. `BenchmarkFilterCandidates` excludes
+enumeration and verification. Metrics include allocations, candidate and read
+counts, and snapshot size. These synthetic measurements don't predict
 performance on a particular repository or filesystem.

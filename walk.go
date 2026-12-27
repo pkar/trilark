@@ -51,6 +51,10 @@ func (f *filters) allows(name string, dir bool) bool {
 
 // walk never relies on the snapshot's path list, even on a posting miss.
 func (x *Index) walk(ctx context.Context, c *Coverage, filter *filters, visit func(*os.Root, string, stamp) bool) error {
+	if err := x.checkRoot(); err != nil {
+		c.Complete = false
+		return err
+	}
 	left := maxEntries
 	ignoreBytes := int64(8 << 20)
 	var descend func(*os.Root, string, []rule) bool
@@ -93,7 +97,7 @@ func (x *Index) walk(ctx context.Context, c *Coverage, filter *filters, visit fu
 			}
 		}
 		f.Close()
-		rules, err := ignores(tree, dir, inherited, &ignoreBytes)
+		rules, err := x.ignores(tree, dir, inherited, &ignoreBytes)
 		if err != nil {
 			c.problem(path.Join(dir, ".gitignore"), err)
 			return true
@@ -119,6 +123,10 @@ func (x *Index) walk(ctx context.Context, c *Coverage, filter *filters, visit fu
 				continue
 			}
 			isDir := info.IsDir()
+			if x.allow != nil && !x.allow(name, isDir) {
+				c.Protected++
+				continue
+			}
 			if !filter.allows(name, isDir) {
 				continue
 			}
@@ -176,6 +184,10 @@ func (x *Index) walk(ctx context.Context, c *Coverage, filter *filters, visit fu
 	}
 	descend(x.root, ".", nil)
 	if err := ctx.Err(); err != nil {
+		c.Complete = false
+		return err
+	}
+	if err := x.checkRoot(); err != nil {
 		c.Complete = false
 		return err
 	}

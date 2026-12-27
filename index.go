@@ -30,6 +30,13 @@ const (
 type Options struct {
 	CacheDir string
 	Exclude  []string
+	// Allow may further restrict traversal and content reads, including policy
+	// files. It receives a slash-separated relative path and whether it is a
+	// directory. It must be concurrency-safe and must not call back into Index.
+	Allow func(name string, dir bool) bool
+	// PolicyKey identifies the Allow policy for cache isolation. Required with
+	// Allow; change it when permissions or the policy definition change.
+	PolicyKey string
 }
 
 // Status describes the last published snapshot, not necessarily the live tree.
@@ -117,11 +124,13 @@ func prepare(records []record, generation, size int64) *snapshot {
 // snapshot while a new generation is being built.
 type Index struct {
 	root     *os.Root
+	rootInfo fs.FileInfo
+	allow    func(string, bool) bool
 	dir      string
 	exclude  []rule
 	life     sync.RWMutex
 	closed   bool
-	build    sync.Mutex
+	writer   chan struct{}
 	mu       sync.RWMutex
 	snap     *snapshot
 	dirty    map[string]uint64
@@ -131,6 +140,9 @@ type Index struct {
 
 // Open loads a private snapshot or starts in scan mode. It never builds implicitly.
 func Open(root string, opt Options) (*Index, error) {
+	if (opt.Allow != nil && opt.PolicyKey == "") || strings.ContainsRune(opt.PolicyKey, 0) {
+		return nil, errors.New("invalid or missing policy key")
+	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -160,6 +172,11 @@ func Open(root string, opt Options) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
+	rootInfo, err := tree.Stat(".")
+	if err != nil {
+		tree.Close()
+		return nil, err
+	}
 	s, err := load(dir)
 	if err != nil {
 		s = prepare(nil, 0, 0)
@@ -168,9 +185,22 @@ func Open(root string, opt Options) (*Index, error) {
 		}
 	}
 	return &Index{
-		root: tree, dir: dir, exclude: rules, snap: s,
+		root: tree, rootInfo: rootInfo, dir: dir, exclude: rules, snap: s,
+		allow: opt.Allow, writer: make(chan struct{}, 1),
 		dirty: map[string]uint64{}, done: make(chan struct{}),
 	}, nil
+}
+
+// ErrRootChanged means the root path no longer names the opened directory.
+// Stop using this handle and reauthorize the root before reopening it.
+var ErrRootChanged = errors.New("index root changed")
+
+func (x *Index) checkRoot() error {
+	info, err := os.Lstat(x.root.Name())
+	if err != nil || !os.SameFile(info, x.rootInfo) {
+		return ErrRootChanged
+	}
+	return nil
 }
 
 // Status returns the current in-memory snapshot's metadata.
@@ -233,13 +263,17 @@ func (x *Index) refresh(ctx context.Context, force bool) (Coverage, error) {
 	if x.closed {
 		return Coverage{}, fs.ErrClosed
 	}
-	x.build.Lock()
-	defer x.build.Unlock()
+	select {
+	case x.writer <- struct{}{}:
+		defer func() { <-x.writer }()
+	case <-ctx.Done():
+		return Coverage{}, ctx.Err()
+	}
 	old, dirty, rev := x.view()
 	c := Coverage{Generation: old.Generation, Complete: true}
 	force = force || dirty["."] != 0
 	changed := force || old.Generation == 0 || len(dirty) != 0
-	var files []record
+	files := make([]record, 0, len(old.files))
 	var grams int
 	var read int64
 	var seen [65536]bool

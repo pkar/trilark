@@ -111,7 +111,7 @@ func matches(rules []rule, name string, dir bool) bool {
 	return false
 }
 
-func ignores(tree *os.Root, dir string, rules []rule, budget *int64) ([]rule, error) {
+func (x *Index) ignores(tree *os.Root, dir string, rules []rule, budget *int64) ([]rule, error) {
 	const name = ".gitignore"
 	info, err := tree.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -119,6 +119,9 @@ func ignores(tree *os.Root, dir string, rules []rule, budget *int64) ([]rule, er
 	}
 	if err != nil {
 		return nil, err
+	}
+	if x.allow != nil && !x.allow(path.Join(dir, name), false) {
+		return nil, errors.New("ignore policy file denied")
 	}
 	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return nil, errors.New("unsafe .gitignore")

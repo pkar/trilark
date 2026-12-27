@@ -69,3 +69,41 @@ func BenchmarkRefresh(b *testing.B) {
 		build(b, x)
 	}
 }
+
+// The idle cost is a single no-change pass, excluding the watcher's delay.
+func BenchmarkIdleRefresh(b *testing.B) {
+	x, _ := fixture(b)
+	g := build(b, x).Generation
+	b.ReportAllocs()
+	for b.Loop() {
+		if build(b, x).Generation != g {
+			b.Fatal("unchanged tree republished")
+		}
+	}
+}
+
+func BenchmarkFilterCandidates(b *testing.B) {
+	x, _ := fixture(b)
+	build(b, x)
+	var names []string
+	for _, r := range x.snap.files {
+		names = append(names, r.Name)
+	}
+	for _, tc := range []struct {
+		name string
+		qs   []Query
+	}{
+		{"selective", []Query{{Pattern: "VeryUniqueHandler"}}},
+		{"batch", []Query{{Pattern: "VeryUniqueHandler"}, {Pattern: "MissingDefinition"}, {Pattern: `Handle012\d`, Regexp: true}}},
+		{"broad", []Query{{Pattern: "func "}}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			var r Result
+			for b.Loop() {
+				r = filtered(b, x, names, tc.qs...)
+			}
+			b.ReportMetric(float64(r.Stats.Candidates), "candidates/op")
+		})
+	}
+}

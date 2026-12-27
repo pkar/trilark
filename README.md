@@ -21,6 +21,10 @@ untracked files. Watch updates the shared cache, not a search service. An exit
 code of 1 means a complete miss; 2 means an error or incomplete search, even
 if some matches were printed. Use `-json` for the generation, coverage and costs.
 
+Embedding with your own reader? `Index.FilterCandidates` narrows a live list
+of authorized paths for multiple patterns without reading file bodies. See
+[candidate coverage](docs/usage.md#candidate-coverage) before pruning files.
+
 | Guide | Contents |
 | --- | --- |
 | [Using Trilark](docs/usage.md) | Commands, flags, Go API, coverage and limits |

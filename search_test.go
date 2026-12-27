@@ -76,6 +76,12 @@ func TestAgainstScan(t *testing.T) {
 	}
 	x := open(t, root, Options{CacheDir: t.TempDir()})
 	build(t, x)
+	entries, err := os.ReadDir(root)
+	must(t, err)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
 	var qs []Query
 	for _, p := range []string{"a", "ab", "func ", "common", "漢字", "HandleRequest", "NOTFOUND", "café", "key", "kkk", "sss", "source", "ΣΊΣΥΦΟΣ"} {
 		for _, fold := range []bool{false, true} {
@@ -86,6 +92,7 @@ func TestAgainstScan(t *testing.T) {
 		qs = append(qs, Query{Pattern: p, Regexp: true})
 	}
 	for _, q := range qs {
+		batch := filtered(t, x, names, q)
 		q.Limit = 10000
 		want := reference(t, root, q)
 		r := search(t, x, q)
@@ -97,6 +104,9 @@ func TestAgainstScan(t *testing.T) {
 			t.Fatal(paths, e)
 		}
 		for _, m := range want {
+			if !slices.Contains(batch.Paths, m.Path) {
+				t.Fatal(q, m.Path, batch)
+			}
 			if !slices.Contains(paths.Paths, m.Path) {
 				t.Fatal(q, m.Path, paths)
 			}
